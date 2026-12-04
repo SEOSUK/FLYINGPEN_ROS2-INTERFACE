@@ -5,7 +5,7 @@ robots:
     uri: radio://0/100/1M/E7E7E7E7B7 # first
     # uri: radio://0/80/2M/E7E7E7E7B5 # second
 #    uri: udp://0.0.0.0:19850 # simul
-    initial_position: [0.0, 0.0, 0.0]
+    initial_position: [0.45, 0.0, 0.0]
     type: cf21  # see robot_types
 
 # Definition of the various robot types
@@ -67,6 +67,9 @@ robot_types:
         flying_pen_yaw_command:
           frequency: 20
           vars: [suPosRef.eeCmdYaw]
+        flying_pen_y_dob:
+          frequency: 20
+          vars: [posYDob.hat, posYDob.corr, posYDob.base, posYDob.cmd, posYDob.active, posCtl.targetVY]
         flying_pen_normal_evidence:
           frequency: 20
           vars: [suVelMod.vcX, suVelMod.vcY, suVelMod.vcZ, suThrustEff.fContactX, suThrustEff.fContactY, suThrustEff.fContactZ]
@@ -141,7 +144,7 @@ robot_types:
         yKp: 1.2 # Default: 2.0
         zKp: 2.0 # Default: 2.0
         xKi: 0.0 # Default: 0.0
-        yKi: 0.0 # Default: 0.0
+        yKi: 0.0 # Y disturbance compensation is handled by the position DOB
         zKi: 0.0 # Default: 0.5
         xKd: 0.12 # Default: 0.0
         yKd: 0.12 # Default: 0.0
@@ -149,6 +152,11 @@ robot_types:
         xKff: 0.0 # Default: 0.0
         yKff: 0.0 # Default: 0.0
         zKff: 0.0 # Default: 0.0
+        # World-Y position DOB around the inner velocity loop; estimates are m/s.
+        yDobEn: 1
+        yDobHz: 0.9 # [Hz], each pole of the two-pole Q filter
+        yDobTau: 0.4 # [s], nominal inner velocity-loop time constant (initial model)
+        yDobMax: 0.20 # [m/s], maximum absolute velocity-reference correction
         posFiltEn: 1 # Default: 1, XY position PID D-term LPF enable
         posFiltCut: 20.0 # Default: 20.0 Hz, XY position PID D-term LPF cutoff
         posZFiltEn: 1 # Default: 1, Z position PID D-term LPF enable
@@ -158,7 +166,7 @@ robot_types:
         vyKp: 20.0 # Default: 25.0
         vzKp: 21.0 # Default: 25.0
         vxKi: 0. # Default: 1.0
-        vyKi: 0. # Default: 1.0
+        vyKi: 0.0 # Y position DOB replaces velocity-loop integral compensation
         vzKi: 7.0 # Default: 15.0
         vxKd: 3.0 # Default: 0.0
         vyKd: 3.0 # Default: 0.0
@@ -176,7 +184,7 @@ robot_types:
         roll_kp: 6.5 # Default: 6.0
         pitch_kp: 6.5 # Default: 6.0
         yaw_kp: 12.5 # Default: 6.0
-        roll_ki: 2.0 # Default: 3.0
+        roll_ki: 3.0 # Default: 3.0
         pitch_ki: 2.0 # Default: 3.0
         yaw_ki: 0.7 # Default: 1.0
         roll_kd: 0.3 # Default: 0.0
@@ -191,7 +199,7 @@ robot_types:
         roll_kp: 220.0 # Default: 200.0
         pitch_kp: 220.0 # Default: 200.0
         yaw_kp: 300.0 # Default: 120.0
-        roll_ki: 300.0 # Default: 400.0
+        roll_ki: 400.0 # Default: 400.0
         pitch_ki: 300.0 # Default: 400.0
         yaw_ki: 15.0 # Default: 16.7
         roll_kd: 2.5 # Default: 2.5

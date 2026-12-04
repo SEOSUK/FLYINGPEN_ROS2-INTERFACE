@@ -28,7 +28,7 @@ def launch_setup(context, *args, **kwargs):
         runtime_cfg = yaml.safe_load(f) or {}
     logger_cfg = runtime_cfg.get("data_logging", {}).get("ros__parameters", {})
     base_bag_dir = os.path.expanduser(
-        logger_cfg.get("csv_dir", "~/hitl_ws/src/flying_pen/bag/3rd_1110")
+        logger_cfg.get("csv_dir", "~/hitl_ws/src/flying_pen/bag/1130_1st_exp")
     )
     os.makedirs(base_bag_dir, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")

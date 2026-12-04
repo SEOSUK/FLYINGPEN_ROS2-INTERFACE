@@ -31,7 +31,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-LOG_ROOT = Path(__file__).resolve().parents[2] / "flying_pen" / "bag" / "logging"
+LOG_ROOT = Path(__file__).resolve().parents[2] / "flying_pen" / "bag" / "1130_1st_exp"
 
 
 def get_log_root() -> Path:

@@ -84,7 +84,6 @@ public:
       this->declare_parameter<double>("auto_second_down_extra_sec", 1.5);
     auto_wait_sec_ = this->declare_parameter<double>("auto_wait_sec", 6.0);
     auto_fourth_wait_sec_ = this->declare_parameter<double>("auto_fourth_wait_sec", 10.0);
-    auto_final_wait_sec_ = this->declare_parameter<double>("auto_final_wait_sec", 8.0);
     h_auto_approach_speed_ = this->declare_parameter<double>("h_auto_approach_speed", 0.12);
     h_auto_target_x_ = this->declare_parameter<double>("h_auto_target_x", 1.60);
     h_auto_target_y_ = this->declare_parameter<double>("h_auto_target_y", 0.02);
@@ -146,6 +145,15 @@ public:
       start_color();
       use_default_colors();
       init_pair(1, COLOR_GREEN, -1);
+      // xterm orange; fall back to a custom orange or yellow on limited terminals.
+      short warning_color = COLOR_YELLOW;
+      if (COLORS > 208) {
+        warning_color = 208;
+      } else if (COLORS > 8 && can_change_color() &&
+                 init_color(8, 1000, 647, 0) == OK) {
+        warning_color = 8;
+      }
+      init_pair(2, warning_color, -1);
     }
 
     drawLayout();
@@ -559,9 +567,7 @@ private:
     Down1,
     Wait3,
     Down2,
-    Wait4,
-    ReturnX,
-    ReturnZ,
+    FinalHold,
   };
 
   void setAutoStage(const AutoStage stage, const char * status)
@@ -593,8 +599,7 @@ private:
       std::isfinite(auto_motion_sec_) && auto_motion_sec_ > 0.0 &&
       std::isfinite(auto_second_down_extra_sec_) && auto_second_down_extra_sec_ >= 0.0 &&
       std::isfinite(auto_wait_sec_) && auto_wait_sec_ >= 0.0 &&
-      std::isfinite(auto_fourth_wait_sec_) && auto_fourth_wait_sec_ >= 0.0 &&
-      std::isfinite(auto_final_wait_sec_) && auto_final_wait_sec_ >= 0.0;
+      std::isfinite(auto_fourth_wait_sec_) && auto_fourth_wait_sec_ >= 0.0;
     if (!parameters_valid) {
       status_msg_ = "AUTO rejected: invalid command.yaml parameters";
       pushInputHistory("g : AUTO rejected (invalid params)");
@@ -669,60 +674,49 @@ private:
         break;
       case AutoStage::ContactSettle:
         if (elapsed >= auto_contact_settle_sec_) {
-          setAutoStage(AutoStage::Up1, "AUTO: +t2 pass 1/4");
+          setAutoStage(AutoStage::Up1, "AUTO: +t2 ascent 1/2");
         }
         break;
       case AutoStage::Up1:
         cmd_xyz_yaw_[2] = auto_t2_speed_;
-        if (elapsed >= auto_motion_sec_) setAutoStage(AutoStage::Wait1, "AUTO: wait 1/4");
+        if (elapsed >= auto_motion_sec_) setAutoStage(AutoStage::Wait1, "AUTO: stop after ascent 1/2");
         break;
       case AutoStage::Wait1:
-        if (elapsed >= auto_wait_sec_) setAutoStage(AutoStage::Up2, "AUTO: +t2 pass 2/4");
+        if (elapsed >= auto_wait_sec_) setAutoStage(AutoStage::Up2, "AUTO: +t2 ascent 2/2");
         break;
       case AutoStage::Up2:
         cmd_xyz_yaw_[2] = auto_t2_speed_;
-        if (elapsed >= auto_motion_sec_) setAutoStage(AutoStage::Wait2, "AUTO: wait before -t2 pass");
+        if (elapsed >= auto_motion_sec_) setAutoStage(AutoStage::Wait2, "AUTO: stop before descent");
         break;
       case AutoStage::Wait2:
-        if (elapsed >= auto_wait_sec_) setAutoStage(AutoStage::Down1, "AUTO: -t2 pass 3/4");
+        if (elapsed >= auto_wait_sec_) {
+          setAutoStage(AutoStage::Down1, "AUTO: -t2 descent 1/2");
+        }
         break;
       case AutoStage::Down1:
         cmd_xyz_yaw_[2] = -auto_t2_speed_;
-        if (elapsed >= auto_motion_sec_) setAutoStage(AutoStage::Wait3, "AUTO: wait 3/4");
+        if (elapsed >= auto_motion_sec_) {
+          setAutoStage(AutoStage::Wait3, "AUTO: middle stop before final descent");
+        }
         break;
       case AutoStage::Wait3:
         if (elapsed >= auto_fourth_wait_sec_) {
-          setAutoStage(AutoStage::Down2, "AUTO: -t2 pass 4/4");
+          setAutoStage(AutoStage::Down2, "AUTO: final -t2 descent 2/2");
         }
         break;
       case AutoStage::Down2:
         cmd_xyz_yaw_[2] = -auto_t2_speed_;
         if (elapsed >= auto_motion_sec_ + auto_second_down_extra_sec_) {
-          setAutoStage(AutoStage::Wait4, "AUTO: final contact wait");
+          setAutoStage(AutoStage::FinalHold,
+            "AUTO: final stop held; press any key except g to release (x + u)");
         }
         break;
-      case AutoStage::Wait4:
-        if (elapsed >= auto_final_wait_sec_) {
-          // Same mode transition as 'u', without canceling the active sequence.
-          current_mode_ = crazyflie_interfaces::msg::PositionControl::MODE_POSITION;
-          velocity_mode_command_ready_time_ = std::chrono::steady_clock::time_point{};
-          publishPositionControl();
-          setAutoStage(AutoStage::ReturnX, "AUTO: u complete; return command X -> 0");
-        }
-        break;
-      case AutoStage::ReturnX:
-        if (commandAxisTowardTarget(0, 0.0)) {
-          setAutoStage(AutoStage::ReturnZ, "AUTO: return command Z -> 0");
-        }
-        break;
-      case AutoStage::ReturnZ:
-        if (commandAxisTowardTarget(2, 0.0)) {
-          auto_trajectory_active_ = false;
-          cmd_xyz_yaw_[0] = cmd_xyz_yaw_[1] = cmd_xyz_yaw_[2] = 0.0;
-          publishKeyboardTrigger('p');
-          status_msg_ = "AUTO complete; returned X/Z to zero and DISARMED";
-          pushInputHistory("g : AUTO complete -> u, X=0, Z=0, p");
-        }
+      case AutoStage::FinalHold:
+        // Keep publishing a zero velocity command indefinitely. The existing
+        // keyboard-interrupt path cancels AUTO and applies x + u.
+        cmd_xyz_yaw_[0] = 0.0;
+        cmd_xyz_yaw_[1] = 0.0;
+        cmd_xyz_yaw_[2] = 0.0;
         break;
     }
   }
@@ -1697,14 +1691,23 @@ private:
     move(ROW_STATUS_MSG, 0);
     clrtoeol();
     printw("status: ");
+    double descent_remaining = 0.0;
+    if (auto_trajectory_active_ && auto_stage_ == AutoStage::Wait2) {
+      descent_remaining = auto_wait_sec_ - std::chrono::duration<double>(
+        std::chrono::steady_clock::now() - auto_stage_start_time_).count();
+    }
+    const bool descent_warning = descent_remaining > 0.0 && descent_remaining <= 2.0;
     const bool calibration_done = status_msg_ == "[calibration done]";
-    if (calibration_done && has_colors()) {
-      attron(COLOR_PAIR(1) | A_BOLD);
+    const int status_attributes = descent_warning ?
+      (A_BOLD | (has_colors() ? COLOR_PAIR(2) : 0)) :
+      (calibration_done && has_colors() ? COLOR_PAIR(1) | A_BOLD : 0);
+    attron(status_attributes);
+    if (descent_warning) {
+      printw("AUTO: FIRST DESCENT IN %.1f s", descent_remaining);
+    } else {
+      printw("%s", status_msg_.c_str());
     }
-    printw("%s", status_msg_.c_str());
-    if (calibration_done && has_colors()) {
-      attroff(COLOR_PAIR(1) | A_BOLD);
-    }
+    attroff(status_attributes);
 
     refresh();
   }
@@ -1772,7 +1775,6 @@ private:
   double auto_second_down_extra_sec_;
   double auto_wait_sec_;
   double auto_fourth_wait_sec_;
-  double auto_final_wait_sec_;
   double h_auto_approach_speed_;
   double h_auto_target_x_;
   double h_auto_target_y_;
